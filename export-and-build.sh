@@ -50,22 +50,16 @@ fi
 cd "$ANDROID_BUILD_DIR"
 rm -rf obj gen dex_out app_unsigned.apk app_with_dex.apk app_aligned.apk "$APK_NAME"
 mkdir -p obj gen dex_out
+ADMOB_DIR="$ANDROID_SDK/libs/admob"
+ADMOB_CP="$(find "$ADMOB_DIR" -name "*.jar" 2>/dev/null | tr '\n' ':')"
 
-echo "[1/6] Compiling Java source..."
-javac -source 8 -target 8 -classpath "$ANDROID_JAR" -d obj src/com/devagent/realworldsurvival3d/*.java
-echo "  Java compilation: OK"
-
-echo "[2/6] Converting to DEX..."
-d8 --release --lib "$ANDROID_JAR" --output dex_out obj/com/devagent/realworldsurvival3d/*.class
-echo "  DEX conversion: OK"
-
-echo "[3/6] Compiling resources..."
+echo "[1/6] Compiling resources..."
 rm -rf res_compiled
 mkdir -p res_compiled
 aapt2 compile -o res_compiled --dir res
 echo "  Resource compilation: OK"
 
-echo "[4/6] Linking APK with full asset bundle..."
+echo "[2/6] Linking APK resources & generating R.java..."
 aapt2 link -o app_unsigned.apk \
     --manifest AndroidManifest.xml \
     -I "$ANDROID_JAR" \
@@ -75,15 +69,28 @@ aapt2 link -o app_unsigned.apk \
     --java gen
 echo "  APK linking: OK"
 
-echo "[5/6] Injecting classes.dex and performing 4-byte zipalign..."
-python3 -c "
-import zipfile, shutil, os, struct
+echo "[3/6] Compiling Java source..."
+javac -source 8 -target 8 -classpath "$ANDROID_JAR:$ADMOB_CP" -d obj \
+    src/com/devagent/realworldsurvival3d/*.java \
+    $(find gen -name "*.java")
+echo "  Java compilation: OK"
 
-# 1. Inject classes.dex into unaligned apk
+echo "[4/6] Converting to DEX..."
+d8 --release --min-api 21 --lib "$ANDROID_JAR" --output dex_out \
+    obj/com/devagent/realworldsurvival3d/*.class \
+    $(find gen -name "*.class" 2>/dev/null) \
+    $(find "$ADMOB_DIR" -name "*.jar" 2>/dev/null)
+echo "  DEX conversion: OK"
+
+echo "[5/6] Injecting classes*.dex and performing 4-byte zipalign..."
+python3 -c "
+import zipfile, shutil, os, struct, glob
+
 shutil.copy2('app_unsigned.apk', 'app_with_dex.apk')
 with zipfile.ZipFile('app_with_dex.apk', 'a', compression=zipfile.ZIP_DEFLATED) as zf:
-    zf.write('dex_out/classes.dex', 'classes.dex')
-print('  classes.dex injected: OK')
+    for dex in sorted(glob.glob('dex_out/classes*.dex')):
+        zf.write(dex, os.path.basename(dex))
+print('  classes*.dex injected: OK')
 
 # 2. Perform 4-byte zipalign
 def zipalign_apk(in_apk, out_apk, alignment=4):
@@ -159,15 +166,24 @@ print('  4-byte zipalign: OK')
 "
 
 echo "[6/6] Signing APK (v1, v2, v3 schemes)..."
+KS="/data/data/com.termux/files/home/artfiles/keystore/artraw-release.keystore"
+if [ -f "$KS" ]; then
+    KS_ALIAS="${ARTRAW_KEY_ALIAS:-artraw}"
+    KS_PASS="${ARTRAW_STORE_PASS:-artraw123}"
+else
+    KS="$HOME/.android/debug.keystore"
+    KS_ALIAS="androiddebugkey"
+    KS_PASS="android"
+fi
 apksigner sign \
     --v1-signing-enabled true \
     --v2-signing-enabled true \
     --v3-signing-enabled true \
     --min-sdk-version 21 \
-    --ks ~/.android/debug.keystore \
-    --ks-key-alias androiddebugkey \
-    --ks-pass pass:android \
-    --key-pass pass:android \
+    --ks "$KS" \
+    --ks-key-alias "$KS_ALIAS" \
+    --ks-pass "pass:$KS_PASS" \
+    --key-pass "pass:$KS_PASS" \
     --out "$APK_NAME" \
     app_aligned.apk
 echo "  APK signing: OK"

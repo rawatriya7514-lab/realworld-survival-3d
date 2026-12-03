@@ -3,6 +3,7 @@ package com.devagent.realworldsurvival3d;
 import android.app.Activity;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -42,7 +43,16 @@ public class GameActivity extends Activity {
         root.addView(ui.overlayRoot);
         gameView.attachUi(ui);
 
+        FrameLayout adContainer = new FrameLayout(this);
+        FrameLayout.LayoutParams adParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        root.addView(adContainer, adParams);
+
         setContentView(root);
+        AdManager.initialize(this);
+        AdManager.attachBanner(this, adContainer);
     }
 
     @Override
